@@ -1,6 +1,6 @@
 # Orbit Browser
 
-A Zephium-inspired, Brave-protected browser for Android TV (Jio).
+A Zephium-inspired, Brave-protected browser for Android TV.
 
 - **Zephium UI, rebuilt native** — the same design tokens (no accent colour, luminance ladder, Light + Dark), the left rail with vertical tabs, and the "sky" start page. Rebuilt in Jetpack Compose from Zephium's exact token values; the Svelte code does not run on TV.
 - **Brave ad blocking (Shields)** — Patch 2: filter lists (EasyList / EasyPrivacy / uBlock), video-ad skipping including YouTube, HTTPS upgrade, per-site toggle.
@@ -9,18 +9,18 @@ A Zephium-inspired, Brave-protected browser for Android TV (Jio).
 
 ## Method
 
-One patch at a time, like PlayBox TV. Each patch = one build, compile after each, user tests on the TV.
+One patch at a time. Each patch = one build, compile after each.
 
 | Patch | What it adds |
 |---|---|
 | 1 | Core browser + Zephium shell: WebView, address bar + search, back/forward/reload, speed-dial start page, left rail (Light/Dark), basic tabs |
 | 2 | Brave Shields: ad/tracker blocking, video-ad skipping (incl. YouTube), HTTPS upgrade, per-site toggle, blocked-count panel |
-| 3 | Tabs + Spaces + Sleeping tabs (RAM saver for the 2 GB box) |
+| 3 | Tabs + Spaces + Sleeping tabs (RAM saver) |
 | 4 | Extensions (built-in system): userscripts + built-in tools + Extensions screen |
 | 5 | Bookmarks, history, downloads manager |
 | 6 | Private tabs, voice search, find in page, text size, desktop/mobile toggle |
 | 7 | Video: picture-in-picture, Open in PlayBox TV, cast (DLNA) |
-| 8 | Settings, themes, polish, Jio submission prep |
+| 8 | Settings, themes, polish |
 
 ## Build
 
