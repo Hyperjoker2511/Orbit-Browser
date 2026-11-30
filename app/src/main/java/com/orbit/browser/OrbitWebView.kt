@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -20,13 +22,23 @@ import androidx.compose.ui.viewinterop.AndroidView
  * The WebView reports navigation back to the [BrowserViewModel] so the
  * address bar, the tab titles and the back/forward buttons stay in sync.
  *
- * Patch 1 scope: plain WebView, no ad blocking (that is Patch 2, Shields).
+ * Patch 2 (Shields) wires the blocker in here: subresource requests are
+ * checked against [ShieldsEngine] and blocked with an empty response;
+ * main-frame http:// navigations are retried as https://, with a one-time
+ * fallback to http:// if the https version fails to load.
  */
 class OrbitWebViewHost(
     private val context: Context,
     private val viewModel: BrowserViewModel,
 ) {
     private val webViews = mutableMapOf<String, WebView>()
+
+    /**
+     * URLs upgraded http -> https by Shields, mapped back to the original
+     * http URL so a failed https load can fall back once. Only ever holds
+     * URLs from the current navigation (cleared on each page start).
+     */
+    private val httpsFallback = mutableMapOf<String, String>()
 
     /** The WebView for a tab, created on first use. */
     @SuppressLint("SetJavaScriptEnabled")
@@ -53,8 +65,42 @@ class OrbitWebViewHost(
                         view: WebView,
                         request: WebResourceRequest,
                     ): Boolean {
+                        val url = request.url.toString()
+                        // Shields HTTPS upgrade: a main-frame http:// navigation is
+                        // retried as https:// (unless Shields are off for this site).
+                        if (request.isForMainFrame) {
+                            val pageHost = ShieldsEngine.hostOf(url) ?: ""
+                            if (viewModel.isShieldsEnabled(pageHost)) {
+                                val upgraded = ShieldsEngine.upgradeToHttps(url)
+                                if (upgraded != null) {
+                                    httpsFallback[upgraded] = url
+                                    view.loadUrl(upgraded)
+                                    return true
+                                }
+                            }
+                        }
                         // Stay inside Orbit for http(s) links.
                         return false
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): WebResourceResponse? {
+                        // Shields blocking: subresources only, never the main frame.
+                        // The toggle belongs to the SITE (the page's host), not the
+                        // resource's host.
+                        if (!request.isForMainFrame) {
+                            val pageHost = ShieldsEngine.hostOf(view.url ?: "") ?: ""
+                            if (pageHost.isNotEmpty() && viewModel.isShieldsEnabled(pageHost)) {
+                                val url = request.url.toString()
+                                if (ShieldsEngine.shouldBlock(url)) {
+                                    viewModel.addBlockedForSite(pageHost)
+                                    return ShieldsEngine.emptyResponse()
+                                }
+                            }
+                        }
+                        return super.shouldInterceptRequest(view, request)
                     }
 
                     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
@@ -65,6 +111,23 @@ class OrbitWebViewHost(
                         viewModel.setLoading(false, 100)
                         viewModel.setNavigationState(view.canGoBack(), view.canGoForward())
                         viewModel.onPageUrlChanged(url)
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        error: WebResourceError,
+                    ) {
+                        // HTTPS-upgrade fallback: the https version of a page
+                        // failed to load — go back to the original http URL once.
+                        if (request.isForMainFrame) {
+                            val original = httpsFallback.remove(request.url.toString())
+                            if (original != null) {
+                                view.loadUrl(original)
+                                return
+                            }
+                        }
+                        super.onReceivedError(view, request, error)
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
