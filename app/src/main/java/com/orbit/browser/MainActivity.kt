@@ -20,7 +20,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        viewModel = BrowserViewModel()
+        // Per-site Shields choices are persisted (Patch 2).
+        viewModel = BrowserViewModel(SharedPrefsShieldsPrefs(this))
         webViewHost = OrbitWebViewHost(this, viewModel)
 
         // Open a link the user tapped in another app.
@@ -40,6 +41,12 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                // Patch 2: a collapsed rail is a level of its own — Back
+                // brings the rail back before it goes back in the page.
+                if (viewModel.railCollapsed.value) {
+                    viewModel.setRailCollapsed(false)
+                    return
+                }
                 val tab = viewModel.activeTab()
                 if (tab != null && !UrlUtils.isStartPage(tab.url) && webViewHost.canGoBack(tab)) {
                     webViewHost.goBack(tab)
