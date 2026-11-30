@@ -1,5 +1,10 @@
 package com.orbit.browser
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,17 +27,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -71,74 +82,90 @@ fun BrowserScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val progress by viewModel.progress.collectAsState()
     val blockedCount by viewModel.blockedCount.collectAsState()
+    val siteBlocked by viewModel.siteBlocked.collectAsState()
+    val railCollapsed by viewModel.railCollapsed.collectAsState()
+    val shieldsPanelOpen by viewModel.shieldsPanelOpen.collectAsState()
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
+    val currentHost = viewModel.currentHost()
+    val siteBlockedCount = siteBlocked[currentHost] ?: 0
+    val shieldsEnabled = currentHost.isEmpty() || viewModel.isShieldsEnabled(currentHost)
 
     Row(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // ---- Left rail (Zephium sidebar) — narrower, tighter (Patch 1.1). ----
-        Column(
-            modifier = Modifier
-                .width(248.dp)
-                .fillMaxHeight()
-                .background(orbitChromeColor(darkTheme))
-                .padding(14.dp),
+        // ---- Left rail (Zephium sidebar) — narrower, tighter (Patch 1.1).
+        // Patch 2: collapsible (Zen Compact Mode, TV version). The rail
+        // slides out to the left and fades — transform + opacity only —
+        // leaving the page full-screen. Back expands it again (MainActivity).
+        // ----
+        AnimatedVisibility(
+            visible = !railCollapsed,
+            enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+            Column(
+                modifier = Modifier
+                    .width(248.dp)
+                    .fillMaxHeight()
+                    .background(orbitChromeColor(darkTheme))
+                    .padding(14.dp),
             ) {
-                Text(
-                    text = "Orbit",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { viewModel.toggleTheme() }) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+                ) {
+                    Text(
+                        text = "Orbit",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { viewModel.toggleTheme() }) {
+                        Icon(
+                            imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                            contentDescription = if (darkTheme) "Switch to light" else "Switch to dark",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                // Vertical tabs (Zephium's TabList).
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(tabs, key = { it.id }) { tab ->
+                        TabRow(
+                            tab = tab,
+                            active = tab.id == activeTabId,
+                            darkTheme = darkTheme,
+                            onSelect = { viewModel.selectTab(tab.id) },
+                            onClose = {
+                                webViewHost.destroyTab(tab.id)
+                                viewModel.closeTab(tab.id)
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { viewModel.newTab() }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                ) {
                     Icon(
-                        imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = if (darkTheme) "Switch to light" else "Switch to dark",
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "New tab",
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
-                }
-            }
-            // Vertical tabs (Zephium's TabList).
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(tabs, key = { it.id }) { tab ->
-                    TabRow(
-                        tab = tab,
-                        active = tab.id == activeTabId,
-                        darkTheme = darkTheme,
-                        onSelect = { viewModel.selectTab(tab.id) },
-                        onClose = {
-                            webViewHost.destroyTab(tab.id)
-                            viewModel.closeTab(tab.id)
-                        },
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "New tab",
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { viewModel.newTab() }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "New tab",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "New tab",
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
             }
         }
 
@@ -149,6 +176,11 @@ fun BrowserScreen(
                 canGoBack = canGoBack,
                 canGoForward = canGoForward,
                 darkTheme = darkTheme,
+                railCollapsed = railCollapsed,
+                siteBlockedCount = siteBlockedCount,
+                shieldsEnabled = shieldsEnabled,
+                onToggleRail = { viewModel.toggleRail() },
+                onShieldClick = { viewModel.openShieldsPanel() },
                 onBack = { activeTab?.let { webViewHost.goBack(it) } },
                 onForward = { activeTab?.let { webViewHost.goForward(it) } },
                 onReload = { activeTab?.let { webViewHost.reload(it) } },
@@ -192,7 +224,103 @@ fun BrowserScreen(
                 }
             }
         }
+
+        // ---- Shields panel (Patch 2): per-site controls for the current site. ----
+        if (shieldsPanelOpen) {
+            ShieldsPanel(
+                host = currentHost,
+                shieldsEnabled = shieldsEnabled,
+                siteBlockedCount = siteBlockedCount,
+                sessionBlockedCount = blockedCount,
+                onToggle = { enabled ->
+                    if (currentHost.isNotEmpty()) {
+                        viewModel.setShieldsEnabled(currentHost, enabled)
+                    }
+                },
+                onReload = {
+                    viewModel.closeShieldsPanel()
+                    activeTab?.let { webViewHost.reload(it) }
+                },
+                onDismiss = { viewModel.closeShieldsPanel() },
+            )
+        }
     }
+}
+
+/**
+ * Shields panel (Patch 2) — the per-site controls for the page showing.
+ * Shows the site, whether Shields are on for it, how many ads/trackers
+ * were blocked on this site (and this session), and a reload so a toggle
+ * takes effect immediately. Honest wording: list-based blocking of known
+ * ads & trackers, not "all ads".
+ */
+@Composable
+private fun ShieldsPanel(
+    host: String,
+    shieldsEnabled: Boolean,
+    siteBlockedCount: Int,
+    sessionBlockedCount: Int,
+    onToggle: (Boolean) -> Unit,
+    onReload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (host.isEmpty()) "Shields" else "Shields for $host",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (shieldsEnabled) "Shields on" else "Shields off",
+                        fontSize = 16.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = shieldsEnabled,
+                        onCheckedChange = onToggle,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Ads & trackers blocked on this site: $siteBlockedCount",
+                    fontSize = 15.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Blocked this session: $sessionBlockedCount",
+                    fontSize = 15.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Blocks known ads & trackers from a list " +
+                        "drawn from EasyList, EasyPrivacy and uBlock. " +
+                        "Turning Shields off for a site also turns off " +
+                        "HTTPS upgrade for that site.",
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onReload) {
+                Text("Reload page")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+    )
 }
 
 @Composable
@@ -236,6 +364,11 @@ private fun AddressBar(
     canGoBack: Boolean,
     canGoForward: Boolean,
     darkTheme: Boolean,
+    railCollapsed: Boolean,
+    siteBlockedCount: Int,
+    shieldsEnabled: Boolean,
+    onToggleRail: () -> Unit,
+    onShieldClick: () -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
@@ -253,6 +386,16 @@ private fun AddressBar(
             .background(orbitChromeColor(darkTheme))
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
+        // Rail collapse toggle (Patch 2): chevron left hides the rail,
+        // chevron right brings it back. The same button is the way back
+        // when the rail is collapsed.
+        IconButton(onClick = onToggleRail) {
+            Icon(
+                imageVector = if (railCollapsed) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft,
+                contentDescription = if (railCollapsed) "Show sidebar" else "Hide sidebar",
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         IconButton(onClick = onBack, enabled = canGoBack) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -273,6 +416,35 @@ private fun AddressBar(
                 contentDescription = "Reload",
                 tint = MaterialTheme.colorScheme.onSurface,
             )
+        }
+        // Shields button (Patch 2): opens the per-site panel. The number
+        // is how many ads & trackers Shields blocked on this site; the
+        // icon dims when Shields are off for the site.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onShieldClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Shield,
+                contentDescription = "Shields",
+                tint = if (shieldsEnabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            if (siteBlockedCount > 0) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = siteBlockedCount.toString(),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         OutlinedTextField(
             value = text,
