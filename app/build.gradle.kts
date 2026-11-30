@@ -15,8 +15,8 @@ android {
         applicationId = "com.orbit.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -61,6 +61,13 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Lint's Gradle artifact is not in the offline mirror, and the release
+    // build runs lint as part of assembly — skip it so offline builds work.
+    // Lint still runs in Android Studio / CI when the artifact is available.
+    lint {
+        checkReleaseBuilds = false
+    }
 }
 
 dependencies {
@@ -72,6 +79,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
