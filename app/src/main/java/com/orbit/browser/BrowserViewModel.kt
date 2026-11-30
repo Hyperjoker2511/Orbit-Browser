@@ -17,8 +17,15 @@ data class BrowserTab(val id: String, val url: String, val title: String)
 /**
  * Tab + navigation state for Orbit. Holds no Views — the WebViews live in
  * the Activity and report back through the setters below.
+ *
+ * Patch 2 adds: the rail-collapsed state (rail collapse), the Shields
+ * panel state, and the per-site blocked counts. Per-site Shields on/off
+ * lives in [ShieldsPrefs] (persisted); this class is the single reader
+ * for it, so the WebView and the UI never disagree.
  */
-class BrowserViewModel {
+class BrowserViewModel(
+    private val shieldsPrefs: ShieldsPrefs = InMemoryShieldsPrefs(),
+) {
     private val _tabs = MutableStateFlow<List<BrowserTab>>(emptyList())
     val tabs: StateFlow<List<BrowserTab>> = _tabs.asStateFlow()
 
@@ -49,6 +56,53 @@ class BrowserViewModel {
 
     fun addBlocked(count: Int) {
         _blockedCount.update { it + count }
+    }
+
+    /** Ads/trackers blocked on each site, by host (drives the shield panel). */
+    private val _siteBlocked = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val siteBlocked: StateFlow<Map<String, Int>> = _siteBlocked.asStateFlow()
+
+    /** One blocked request on a site: session total + that site's count. */
+    fun addBlockedForSite(host: String) {
+        _blockedCount.update { it + 1 }
+        _siteBlocked.update { map -> map + (host to ((map[host] ?: 0) + 1)) }
+    }
+
+    /** Whether Shields are on for a site (default ON; the user can turn one site off). */
+    fun isShieldsEnabled(host: String): Boolean = shieldsPrefs.isEnabled(host)
+
+    fun setShieldsEnabled(host: String, enabled: Boolean) {
+        shieldsPrefs.setEnabled(host, enabled)
+    }
+
+    /** The host of the active tab's page ("" on the start page). */
+    fun currentHost(): String {
+        val tab = activeTab() ?: return ""
+        return ShieldsEngine.hostOf(tab.url) ?: ""
+    }
+
+    /** Rail collapse (Patch 2 — Zen Compact Mode, TV version). */
+    private val _railCollapsed = MutableStateFlow(false)
+    val railCollapsed: StateFlow<Boolean> = _railCollapsed.asStateFlow()
+
+    fun toggleRail() {
+        _railCollapsed.update { !it }
+    }
+
+    fun setRailCollapsed(collapsed: Boolean) {
+        _railCollapsed.value = collapsed
+    }
+
+    /** Whether the Shields panel (per-site controls) is open. */
+    private val _shieldsPanelOpen = MutableStateFlow(false)
+    val shieldsPanelOpen: StateFlow<Boolean> = _shieldsPanelOpen.asStateFlow()
+
+    fun openShieldsPanel() {
+        _shieldsPanelOpen.value = true
+    }
+
+    fun closeShieldsPanel() {
+        _shieldsPanelOpen.value = false
     }
 
     init {
