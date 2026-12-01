@@ -69,4 +69,15 @@ object OrbitTokens {
     const val LIGHT_ROW_ACTIVE = 0x1318181B // 7.5% ink
     const val LIGHT_ADDRESS = 0x4DFFFFFF // 30% white lift
     const val LIGHT_CONTROL = 0xFFFFFFFF
+
+    // Patch 2.1 — TV safe area + compact sizes. The 0.2.0 layout ran past
+    // both screen edges on the Jio box (TV overscan: the rail started 14dp
+    // from the edge and the start page's 48dp padding still wasn't enough),
+    // and every base size was too big (248dp rail, 64sp clock, 80dp tiles).
+    // The rail now fits inside the safe margin, and the clock/tiles shrink
+    // so the start page fits a 1080p TV with room to spare.
+    const val TV_SAFE_MARGIN_DP = 28
+    const val RAIL_WIDTH_DP = 200
+    const val START_CLOCK_SP = 48
+    const val SPEED_DIAL_TILE_DP = 64
 }
