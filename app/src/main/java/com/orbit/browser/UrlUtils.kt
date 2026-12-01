@@ -68,4 +68,18 @@ object UrlUtils {
 
     /** The text shown in the address bar for a URL (the start page shows nothing). */
     fun displayUrl(url: String): String = if (isStartPage(url)) "" else url
+
+    /**
+     * Patch 2.2 — the site name shown in the address bar at rest (Zephium
+     * shows the host only, not the full URL, until the field is edited).
+     */
+    fun displayHost(url: String): String {
+        if (isStartPage(url)) return ""
+        return try {
+            val host = url.substringAfter("://").substringBefore('/').substringBefore(':')
+            host.removePrefix("www.")
+        } catch (e: Exception) {
+            url
+        }
+    }
 }
