@@ -105,12 +105,18 @@ class OrbitWebViewHost(
 
                     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                         viewModel.setLoading(true, 0)
+                        // Patch 2.3 — the crash catcher: remember which
+                        // page was loading, so a mid-load kill is
+                        // diagnosable on the next launch.
+                        CrashCatcher.markLoading(context.filesDir, url)
                     }
 
                     override fun onPageFinished(view: WebView, url: String) {
                         viewModel.setLoading(false, 100)
                         viewModel.setNavigationState(view.canGoBack(), view.canGoForward())
                         viewModel.onPageUrlChanged(url)
+                        // Patch 2.3 — the load survived; drop the marker.
+                        CrashCatcher.clearLoadMarker(context.filesDir)
                     }
 
                     override fun onReceivedError(
