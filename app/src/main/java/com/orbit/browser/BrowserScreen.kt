@@ -54,7 +54,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +93,15 @@ fun BrowserScreen(
     val siteBlockedCount = siteBlocked[currentHost] ?: 0
     val shieldsEnabled = currentHost.isEmpty() || viewModel.isShieldsEnabled(currentHost)
 
-    Row(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Patch 2.1 — TV safe area: TVs crop the picture edges (overscan), so
+    // on a TV the whole layout sits inside a margin; phones keep edge to edge.
+    val isTv = LocalContext.current.isTv()
+    val safeMargin = if (isTv) OrbitTokens.TV_SAFE_MARGIN_DP.dp else 0.dp
+
+    Row(
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .padding(safeMargin),
+    ) {
         // ---- Left rail (Zephium sidebar) — narrower, tighter (Patch 1.1).
         // Patch 2: collapsible (Zen Compact Mode, TV version). The rail
         // slides out to the left and fades — transform + opacity only —
@@ -103,10 +114,10 @@ fun BrowserScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(248.dp)
+                    .width(OrbitTokens.RAIL_WIDTH_DP.dp)
                     .fillMaxHeight()
                     .background(orbitChromeColor(darkTheme))
-                    .padding(14.dp),
+                    .padding(12.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -114,12 +125,15 @@ fun BrowserScreen(
                 ) {
                     Text(
                         text = "Orbit",
-                        fontSize = 26.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { viewModel.toggleTheme() }) {
+                    IconButton(
+                        onClick = { viewModel.toggleTheme() },
+                        modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
+                    ) {
                         Icon(
                             imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                             contentDescription = if (darkTheme) "Switch to light" else "Switch to dark",
@@ -152,6 +166,7 @@ fun BrowserScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { viewModel.newTab() }
+                        .orbitFocusRing()
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                 ) {
                     Icon(
@@ -338,6 +353,7 @@ private fun TabRow(
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) orbitRowActiveColor(darkTheme) else Color.Transparent)
             .clickable(onClick = onSelect)
+            .orbitFocusRing(RoundedCornerShape(10.dp))
             .padding(horizontal = 12.dp, vertical = 11.dp),
     ) {
         Text(
@@ -348,7 +364,10 @@ private fun TabRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onClose, modifier = Modifier.then(Modifier)) {
+        IconButton(
+            onClick = onClose,
+            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
+        ) {
             Icon(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Close tab",
@@ -379,38 +398,59 @@ private fun AddressBar(
     LaunchedEffect(activeTab?.url) {
         text = activeTab?.let { UrlUtils.displayUrl(it.url) } ?: ""
     }
+    // Patch 2.1 — D-pad starts here, on the rail toggle, so focus is
+    // visible from the first press instead of sitting nowhere.
+    val railToggleRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { railToggleRequester.requestFocus() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .background(orbitChromeColor(darkTheme))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         // Rail collapse toggle (Patch 2): chevron left hides the rail,
         // chevron right brings it back. The same button is the way back
         // when the rail is collapsed.
-        IconButton(onClick = onToggleRail) {
+        IconButton(
+            onClick = onToggleRail,
+            modifier = Modifier
+                .focusRequester(railToggleRequester)
+                .orbitFocusRing(RoundedCornerShape(50)),
+        ) {
             Icon(
                 imageVector = if (railCollapsed) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft,
                 contentDescription = if (railCollapsed) "Show sidebar" else "Hide sidebar",
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
-        IconButton(onClick = onBack, enabled = canGoBack) {
+        IconButton(
+            onClick = onBack,
+            enabled = canGoBack,
+            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
-        IconButton(onClick = onForward, enabled = canGoForward) {
+        IconButton(
+            onClick = onForward,
+            enabled = canGoForward,
+            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = "Forward",
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
-        IconButton(onClick = onReload, enabled = activeTab != null && !UrlUtils.isStartPage(activeTab.url)) {
+        IconButton(
+            onClick = onReload,
+            enabled = activeTab != null && !UrlUtils.isStartPage(activeTab.url),
+            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
+        ) {
             Icon(
                 imageVector = Icons.Filled.Refresh,
                 contentDescription = "Reload",
@@ -425,6 +465,7 @@ private fun AddressBar(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .clickable(onClick = onShieldClick)
+                .orbitFocusRing(RoundedCornerShape(50))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Icon(
@@ -461,7 +502,10 @@ private fun AddressBar(
                 focusedBorderColor = Color.Transparent,
                 unfocusedBorderColor = Color.Transparent,
             ),
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            // Patch 2.1: the field's own focused border is transparent, so
+            // the focus ring is the visible signal (see orbitFocusRing).
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                .orbitFocusRing(RoundedCornerShape(50)),
         )
     }
 }
