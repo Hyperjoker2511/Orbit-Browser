@@ -80,4 +80,17 @@ object OrbitTokens {
     const val RAIL_WIDTH_DP = 200
     const val START_CLOCK_SP = 48
     const val SPEED_DIAL_TILE_DP = 64
+
+    // Patch 2.2 — Zephium navigation: all chrome in the rail, Zephium
+    // sizes. Zephium's nav buttons are 28px with 16px icons, tab rows
+    // 36px, the address field 34px; Orbit's 48dp buttons were nearly
+    // double that, which is why the TV test called them "big". 32dp is
+    // the TV-readable compromise (Zephium's 28px would be small from
+    // the couch); rows are 40dp so one stop per row still fits a thumb.
+    const val NAV_BUTTON_DP = 32
+    const val NAV_ICON_DP = 18
+    const val TAB_ROW_HEIGHT_DP = 40
+    const val ADDRESS_FIELD_HEIGHT_DP = 44
+    const val NEW_TAB_BUTTON_DP = 32
+    const val EXPAND_BUTTON_DP = 40
 }
