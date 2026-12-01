@@ -3,16 +3,39 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Orbit mark: a solid core with an elliptical orbit ring. -->
-    <path
-        android:fillColor="#1A1A1D"
-        android:pathData="M0,0h108v108H0z" />
-    <path
-        android:fillColor="#F4F4F6"
-        android:pathData="M54,38a16,16 0 1,0 0.1,0z" />
+    <!-- Orbit — Material 3 Expressive icon, Patch 2.1 redraw.
+         The 0.2.0 icon (thin 5dp ring, small core) looked empty on a TV
+         launcher next to bold app tiles. This one is bolder: a thick 9dp
+         orbit ring, a large solid core with a soft halo, and a bigger
+         satellite — it reads as a planet from the couch. Same deep
+         indigo-to-violet night gradient. -->
+    <!-- background: diagonal indigo-to-violet gradient -->
+    <path android:pathData="M0,0h108v108H0z">
+        <gradient
+            android:type="linear"
+            android:startX="0"
+            android:startY="0"
+            android:endX="108"
+            android:endY="108"
+            android:startColor="#1E1B4B"
+            android:endColor="#7C3AED" />
+    </path>
+    <!-- orbit ring (ellipse rx42 ry18, tilted -25deg) — thick, reads at TV distance -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#F4F4F6"
-        android:strokeWidth="4"
-        android:pathData="M14,54a40,16 -25 1,0 80,0a40,16 -25 1,0 -80,0z" />
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="9"
+        android:pathData="M12,54a42,18 -25 1,0 84,0a42,18 -25 1,0 -84,0z" />
+    <!-- halo behind the core -->
+    <path
+        android:fillColor="#1AFFFFFF"
+        android:pathData="M28,54a26,26 0 1,0 52,0a26,26 0 1,0 -52,0z" />
+    <!-- core — large and solid -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,54a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" />
+    <!-- satellite dot on the ring -->
+    <path
+        android:fillColor="#A78BFA"
+        android:pathData="M67.5,30a7.5,7.5 0 1,0 15,0a7.5,7.5 0 1,0 -15,0z" />
 </vector>
