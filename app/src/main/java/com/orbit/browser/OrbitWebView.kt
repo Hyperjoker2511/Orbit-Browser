@@ -188,6 +188,47 @@ class OrbitWebViewHost(
         if (webView.url != url) webView.loadUrl(url)
     }
 
+    /**
+     * Patch 2.5 — the virtual cursor's actions. All WebView methods, so
+     * main thread only (the cursor's key handler and the Back hierarchy
+     * both run there).
+     */
+
+    /** Scroll the page (the cursor pushes at an edge). */
+    fun scrollPage(tab: BrowserTab, dx: Int, dy: Int) {
+        webViews[tab.id]?.scrollBy(dx, dy)
+    }
+
+    /** Tap the page at (x, y) in the WebView's own coordinates — the cursor's OK. */
+    fun tapAt(tab: BrowserTab, x: Float, y: Float) {
+        val webView = webViews[tab.id] ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        val down = android.view.MotionEvent.obtain(
+            now, now, android.view.MotionEvent.ACTION_DOWN, x, y, 0,
+        )
+        val up = android.view.MotionEvent.obtain(
+            now, now, android.view.MotionEvent.ACTION_UP, x, y, 0,
+        )
+        webView.dispatchTouchEvent(down)
+        webView.dispatchTouchEvent(up)
+        down.recycle()
+        up.recycle()
+    }
+
+    /** Give the page's WebView Android focus (so keys reach a text field). */
+    fun focusPage(tab: BrowserTab) {
+        webViews[tab.id]?.requestFocus()
+    }
+
+    /** Blur whatever input the page has focused, so the keyboard stays down. */
+    fun blurActiveElement(tab: BrowserTab) {
+        val webView = webViews[tab.id] ?: return
+        webView.evaluateJavascript(
+            "if(document.activeElement)document.activeElement.blur()",
+            null,
+        )
+    }
+
     fun goBack(tab: BrowserTab): Boolean {
         val webView = webViews[tab.id] ?: return false
         return if (webView.canGoBack()) {
