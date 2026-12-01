@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,7 +38,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -56,8 +57,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,14 +71,26 @@ import androidx.compose.ui.unit.sp
 /**
  * Orbit's main screen (Patch 1) — Zephium's layout, rebuilt for TV.
  *
- * A left rail (Zephium's sidebar: vertical tabs, new-tab button, theme)
- * and the main area (address bar + the page). D-pad first: every row and
- * button is focusable, Back retreats one level (see MainActivity).
+ * Patch 2.2 — Zephium navigation, for real this time. Zephium has NO top
+ * toolbar: every control lives in the left sidebar, top to bottom —
+ * back/forward/reload, address field, new-tab button, tab list. 0.2.1 kept
+ * a full-width top address bar with 48dp buttons, and the TV test showed
+ * the result: only the rail toggle and the search field were reachable,
+ * new tab / close / reload could not be reached at all, and everything
+ * was big. So the top bar is gone: the nav row, the address field (with
+ * the Shield inside it, Zephium's tray), the new-tab button and the tabs
+ * all live in the rail now, at Zephium sizes (32dp buttons, 18dp icons,
+ * 40dp rows, 44dp field). D-pad first: every row and button is focusable,
+ * Back retreats one level (see MainActivity).
+ *
+ * @param addressFocusRequester owned by MainActivity, so its Back
+ * hierarchy can move focus to the address bar from a web page.
  */
 @Composable
 fun BrowserScreen(
     viewModel: BrowserViewModel,
     webViewHost: OrbitWebViewHost,
+    addressFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val tabs by viewModel.tabs.collectAsState()
@@ -98,11 +114,20 @@ fun BrowserScreen(
     val isTv = LocalContext.current.isTv()
     val safeMargin = if (isTv) OrbitTokens.TV_SAFE_MARGIN_DP.dp else 0.dp
 
+    // Patch 2.2 — D-pad starts on the address field (the primary action),
+    // and follows the rail: collapsing the rail moves focus to the floating
+    // expand button, expanding it moves focus back to the address field.
+    val expandRequester = remember { FocusRequester() }
+    LaunchedEffect(railCollapsed) {
+        if (railCollapsed) expandRequester.requestFocus()
+        else addressFocusRequester.requestFocus()
+    }
+
     Row(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .padding(safeMargin),
     ) {
-        // ---- Left rail (Zephium sidebar) — narrower, tighter (Patch 1.1).
+        // ---- Left rail (Zephium sidebar): ALL the chrome now lives here.
         // Patch 2: collapsible (Zen Compact Mode, TV version). The rail
         // slides out to the left and fades — transform + opacity only —
         // leaving the page full-screen. Back expands it again (MainActivity).
@@ -117,30 +142,112 @@ fun BrowserScreen(
                     .width(OrbitTokens.RAIL_WIDTH_DP.dp)
                     .fillMaxHeight()
                     .background(orbitChromeColor(darkTheme))
-                    .padding(12.dp),
+                    .padding(12.dp)
+                    // Patch 2.2 — MainActivity's Back hierarchy needs to
+                    // know whether focus is in the chrome or in the page.
+                    .onFocusChanged { viewModel.setFocusInRail(it.hasFocus) },
             ) {
+                // Wordmark + theme toggle.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
                     Text(
                         text = "Orbit",
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.weight(1f))
-                    IconButton(
+                    NavButton(
+                        icon = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                        contentDescription = if (darkTheme) "Switch to light" else "Switch to dark",
                         onClick = { viewModel.toggleTheme() },
-                        modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
+                    )
+                }
+                // Nav row (Zephium's SidebarHeader): back, forward, reload,
+                // then the rail toggle at the far end.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                ) {
+                    NavButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        enabled = canGoBack,
+                        onClick = { activeTab?.let { webViewHost.goBack(it) } },
+                    )
+                    NavButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "Forward",
+                        enabled = canGoForward,
+                        onClick = { activeTab?.let { webViewHost.goForward(it) } },
+                    )
+                    NavButton(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = "Reload",
+                        enabled = activeTab != null && !UrlUtils.isStartPage(activeTab.url),
+                        onClick = { activeTab?.let { webViewHost.reload(it) } },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    NavButton(
+                        icon = Icons.Filled.ChevronLeft,
+                        contentDescription = "Hide sidebar",
+                        onClick = { viewModel.toggleRail() },
+                    )
+                }
+                // Address field (Zephium's AddressField), with the Shield
+                // riding inside its right end (Zephium's tray).
+                AddressField(
+                    activeTab = activeTab,
+                    darkTheme = darkTheme,
+                    siteBlockedCount = siteBlockedCount,
+                    shieldsEnabled = shieldsEnabled,
+                    addressFocusRequester = addressFocusRequester,
+                    onShieldClick = { viewModel.openShieldsPanel() },
+                    onNavigate = { input ->
+                        val tab = activeTab ?: return@AddressField
+                        val url = UrlUtils.resolveInput(input)
+                        viewModel.navigateActive(url)
+                        webViewHost.loadUrl(tab, url)
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                // New tab (Zephium's SpaceBar +): at the TOP of the tab
+                // list, not the bottom — 0.2.1 buried it under every tab.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { viewModel.newTab() }
+                        .orbitFocusRing()
+                        .padding(horizontal = 4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(OrbitTokens.NEW_TAB_BUTTON_DP.dp)
+                            .clip(CircleShape)
+                            .background(orbitRowActiveColor(darkTheme)),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                            contentDescription = if (darkTheme) "Switch to light" else "Switch to dark",
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "New tab",
                             tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(OrbitTokens.NAV_ICON_DP.dp),
                         )
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "New tab",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
+                Spacer(Modifier.height(8.dp))
                 // Vertical tabs (Zephium's TabList).
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -159,82 +266,66 @@ fun BrowserScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { viewModel.newTab() }
-                        .orbitFocusRing()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "New tab",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "New tab",
-                        fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
             }
         }
 
-        // ---- Main area: address bar + page ----
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            AddressBar(
-                activeTab = activeTab,
-                canGoBack = canGoBack,
-                canGoForward = canGoForward,
-                darkTheme = darkTheme,
-                railCollapsed = railCollapsed,
-                siteBlockedCount = siteBlockedCount,
-                shieldsEnabled = shieldsEnabled,
-                onToggleRail = { viewModel.toggleRail() },
-                onShieldClick = { viewModel.openShieldsPanel() },
-                onBack = { activeTab?.let { webViewHost.goBack(it) } },
-                onForward = { activeTab?.let { webViewHost.goForward(it) } },
-                onReload = { activeTab?.let { webViewHost.reload(it) } },
-                onNavigate = { input ->
-                    val tab = activeTab ?: return@AddressBar
-                    val url = UrlUtils.resolveInput(input)
-                    viewModel.navigateActive(url)
-                    webViewHost.loadUrl(tab, url)
-                },
-            )
-            if (isLoading) {
-                LinearProgressIndicator(
-                    progress = { (progress.coerceIn(0, 100)) / 100f },
-                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                )
+        // ---- Main area: the page only. No top bar any more. ----
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (isLoading) {
+                    LinearProgressIndicator(
+                        progress = { (progress.coerceIn(0, 100)) / 100f },
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (activeTab == null) {
+                        StartPage(
+                            blockedCount = blockedCount,
+                            onOpenSite = { url ->
+                                val tab = viewModel.activeTab() ?: return@StartPage
+                                viewModel.navigateActive(url)
+                                webViewHost.loadUrl(tab, url)
+                            },
+                        )
+                    } else if (UrlUtils.isStartPage(activeTab.url)) {
+                        StartPage(
+                            blockedCount = blockedCount,
+                            onOpenSite = { url ->
+                                viewModel.navigateActive(url)
+                                webViewHost.loadUrl(activeTab, url)
+                            },
+                        )
+                    } else {
+                        OrbitWebViewContainer(
+                            host = webViewHost,
+                            activeTab = activeTab,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (activeTab == null) {
-                    StartPage(
-                        blockedCount = blockedCount,
-                        onOpenSite = { url ->
-                            val tab = viewModel.activeTab() ?: return@StartPage
-                            viewModel.navigateActive(url)
-                            webViewHost.loadUrl(tab, url)
-                        },
-                    )
-                } else if (UrlUtils.isStartPage(activeTab.url)) {
-                    StartPage(
-                        blockedCount = blockedCount,
-                        onOpenSite = { url ->
-                            viewModel.navigateActive(url)
-                            webViewHost.loadUrl(activeTab, url)
-                        },
-                    )
-                } else {
-                    OrbitWebViewContainer(
-                        host = webViewHost,
-                        activeTab = activeTab,
-                        modifier = Modifier.fillMaxSize(),
+            // Collapsed rail: the rail (and its toggle) is gone, so a
+            // small floating button is the way back. Back also expands
+            // the rail (MainActivity).
+            if (railCollapsed) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .size(OrbitTokens.EXPAND_BUTTON_DP.dp)
+                        .clip(CircleShape)
+                        .background(orbitChromeColor(darkTheme))
+                        .clickable { viewModel.setRailCollapsed(false) }
+                        .focusRequester(expandRequester)
+                        .orbitFocusRing(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = "Show sidebar",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -260,6 +351,134 @@ fun BrowserScreen(
             )
         }
     }
+}
+
+/**
+ * Patch 2.2 — a nav button at Zephium size (32dp, 18dp icon).
+ *
+ * Always focusable: a switched-off button is invisible to the D-pad
+ * (Compose skips disabled controls in focus search), which is exactly
+ * why 0.2.1's Back / Forward / Reload could not be reached on the start
+ * page. "Unavailable" is a dim tint, never disabled — pressing a dimmed
+ * button does nothing.
+ */
+@Composable
+private fun NavButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val tint = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    Box(
+        modifier = Modifier
+            .size(OrbitTokens.NAV_BUTTON_DP.dp)
+            .clip(CircleShape)
+            .clickable { if (enabled) onClick() }
+            .orbitFocusRing(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(OrbitTokens.NAV_ICON_DP.dp),
+        )
+    }
+}
+
+/**
+ * Patch 2.2 — the address field, in the rail (Zephium's AddressField).
+ * At rest it shows the site name only; while editing it shows the full
+ * URL. The Shield rides inside the field's right end (Zephium's tray:
+ * it acts on the page the field names), as its own focus stop.
+ */
+@Composable
+private fun AddressField(
+    activeTab: BrowserTab?,
+    darkTheme: Boolean,
+    siteBlockedCount: Int,
+    shieldsEnabled: Boolean,
+    addressFocusRequester: FocusRequester,
+    onShieldClick: () -> Unit,
+    onNavigate: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    var fieldFocused by remember { mutableStateOf(false) }
+    // Keep the shown text in sync with the page: site name at rest, full
+    // URL while editing.
+    LaunchedEffect(activeTab?.url) {
+        text = activeTab?.let {
+            if (fieldFocused) UrlUtils.displayUrl(it.url) else UrlUtils.displayHost(it.url)
+        } ?: ""
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it },
+        placeholder = { Text("Search or enter an address", fontSize = 14.sp) },
+        singleLine = true,
+        // Zephium's field is a centred pill, not a rectangle (Patch 1.1).
+        shape = RoundedCornerShape(50),
+        textStyle = TextStyle(fontSize = 14.sp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onNavigate(text) }),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = orbitAddressColor(darkTheme),
+            unfocusedContainerColor = orbitAddressColor(darkTheme),
+            focusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = Color.Transparent,
+        ),
+        trailingIcon = {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onShieldClick)
+                    .orbitFocusRing(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Shield,
+                        contentDescription = "Shields",
+                        tint = if (shieldsEnabled) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(16.dp),
+                    )
+                    if (siteBlockedCount > 0) {
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = siteBlockedCount.toString(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        },
+        // Patch 2.1: the field's own focused border is transparent, so
+        // the focus ring is the visible signal (see orbitFocusRing).
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(OrbitTokens.ADDRESS_FIELD_HEIGHT_DP.dp)
+            .focusRequester(addressFocusRequester)
+            .onFocusChanged { state ->
+                fieldFocused = state.isFocused
+                text = activeTab?.let {
+                    if (state.isFocused) UrlUtils.displayUrl(it.url)
+                    else UrlUtils.displayHost(it.url)
+                } ?: ""
+            }
+            .orbitFocusRing(RoundedCornerShape(50)),
+    )
 }
 
 /**
@@ -346,166 +565,49 @@ private fun TabRow(
     onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
+    // Patch 2.2 — the close button appears only while the row (or the
+    // button itself) has focus, Zephium-style. Moving through tabs is
+    // one stop per row instead of two, and the row stays 40dp tall.
+    // NOTE: hasFocus, not isFocused — when focus moves onto the close
+    // button the row itself is no longer "focused" but still has focus,
+    // and the button must stay visible.
+    var rowHasFocus by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .height(OrbitTokens.TAB_ROW_HEIGHT_DP.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) orbitRowActiveColor(darkTheme) else Color.Transparent)
             .clickable(onClick = onSelect)
+            .onFocusChanged { rowHasFocus = it.hasFocus }
             .orbitFocusRing(RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 10.dp),
     ) {
         Text(
             text = tab.title,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        IconButton(
-            onClick = onClose,
-            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = "Close tab",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AddressBar(
-    activeTab: BrowserTab?,
-    canGoBack: Boolean,
-    canGoForward: Boolean,
-    darkTheme: Boolean,
-    railCollapsed: Boolean,
-    siteBlockedCount: Int,
-    shieldsEnabled: Boolean,
-    onToggleRail: () -> Unit,
-    onShieldClick: () -> Unit,
-    onBack: () -> Unit,
-    onForward: () -> Unit,
-    onReload: () -> Unit,
-    onNavigate: (String) -> Unit,
-) {
-    var text by remember { mutableStateOf("") }
-    // Keep the field in sync with the page that is showing.
-    LaunchedEffect(activeTab?.url) {
-        text = activeTab?.let { UrlUtils.displayUrl(it.url) } ?: ""
-    }
-    // Patch 2.1 — D-pad starts here, on the rail toggle, so focus is
-    // visible from the first press instead of sitting nowhere.
-    val railToggleRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { railToggleRequester.requestFocus() }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(orbitChromeColor(darkTheme))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        // Rail collapse toggle (Patch 2): chevron left hides the rail,
-        // chevron right brings it back. The same button is the way back
-        // when the rail is collapsed.
-        IconButton(
-            onClick = onToggleRail,
-            modifier = Modifier
-                .focusRequester(railToggleRequester)
-                .orbitFocusRing(RoundedCornerShape(50)),
-        ) {
-            Icon(
-                imageVector = if (railCollapsed) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft,
-                contentDescription = if (railCollapsed) "Show sidebar" else "Hide sidebar",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        IconButton(
-            onClick = onBack,
-            enabled = canGoBack,
-            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        IconButton(
-            onClick = onForward,
-            enabled = canGoForward,
-            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = "Forward",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        IconButton(
-            onClick = onReload,
-            enabled = activeTab != null && !UrlUtils.isStartPage(activeTab.url),
-            modifier = Modifier.orbitFocusRing(RoundedCornerShape(50)),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Refresh,
-                contentDescription = "Reload",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        // Shields button (Patch 2): opens the per-site panel. The number
-        // is how many ads & trackers Shields blocked on this site; the
-        // icon dims when Shields are off for the site.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .clickable(onClick = onShieldClick)
-                .orbitFocusRing(RoundedCornerShape(50))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Shield,
-                contentDescription = "Shields",
-                tint = if (shieldsEnabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            if (siteBlockedCount > 0) {
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = siteBlockedCount.toString(),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+        if (rowHasFocus) {
+            Box(
+                modifier = Modifier
+                    .size(OrbitTokens.NAV_BUTTON_DP.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onClose)
+                    .orbitFocusRing(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close tab",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text("Search or enter an address") },
-            singleLine = true,
-            // Zephium's search is a centred pill, not a rectangle (Patch 1.1).
-            shape = RoundedCornerShape(50),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { onNavigate(text) }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = orbitAddressColor(darkTheme),
-                unfocusedContainerColor = orbitAddressColor(darkTheme),
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-            ),
-            // Patch 2.1: the field's own focused border is transparent, so
-            // the focus ring is the visible signal (see orbitFocusRing).
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                .orbitFocusRing(RoundedCornerShape(50)),
-        )
     }
 }
