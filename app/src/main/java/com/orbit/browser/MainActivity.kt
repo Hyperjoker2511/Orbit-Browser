@@ -23,6 +23,13 @@ import androidx.compose.ui.focus.FocusRequester
  * Patch 2.3: the focus step lands on the New tab row, not the address
  * field — focusing the field opens the keyboard, which trapped the
  * D-pad at launch in 2.2.
+ * Patch 2.5: the order changed — Back leaves the page FIRST (cursor
+ * off, page input blurred, focus to the rail), and only from the rail
+ * does it go back in the page's history. Before 2.5, history came
+ * first, so Back from a search landed on a page whose search box
+ * autofocused and popped the keyboard, and there was no clean exit
+ * except Home. Now it is a layered escape: page → rail → history →
+ * close/exit.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: BrowserViewModel
@@ -69,17 +76,22 @@ class MainActivity : ComponentActivity() {
                     viewModel.setRailCollapsed(false)
                     return
                 }
+                // Patch 2.5 — the layered escape (TV browsers): Back
+                // leaves the page FIRST, before it goes back in the
+                // page's history. Before 2.5, history came first, so
+                // Back from a search landed on a page whose search box
+                // autofocused and popped the keyboard — and there was
+                // no clean way out except Home. Now: page → rail →
+                // history → close/exit.
                 val tab = viewModel.activeTab()
-                if (tab != null && !UrlUtils.isStartPage(tab.url) && webViewHost.canGoBack(tab)) {
-                    webViewHost.goBack(tab)
+                if (!viewModel.focusInRail.value) {
+                    viewModel.setCursorMode(false)
+                    if (tab != null) webViewHost.blurActiveElement(tab)
+                    newTabFocusRequester?.requestFocus()
                     return
                 }
-                // Patch 2.3: focus is out in the page — bring it back to
-                // the chrome (the New tab row) instead of closing the tab.
-                // The address field is one Up press away; focusing it
-                // directly would open the keyboard.
-                if (!viewModel.focusInRail.value) {
-                    newTabFocusRequester?.requestFocus()
+                if (tab != null && !UrlUtils.isStartPage(tab.url) && webViewHost.canGoBack(tab)) {
+                    webViewHost.goBack(tab)
                     return
                 }
                 if ((viewModel.tabs.value.size) > 1 && tab != null) {
