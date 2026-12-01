@@ -87,18 +87,20 @@ fun StartPage(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 48.dp, vertical = 24.dp),
+                .padding(horizontal = 32.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
                 text = time,
-                fontSize = 64.sp,
+                // Patch 2.1: 64sp ran huge on a 1080p TV; 48sp still reads
+                // as a clock from the couch.
+                fontSize = OrbitTokens.START_CLOCK_SP.sp,
                 fontWeight = FontWeight.Light,
                 color = Color.White,
             )
             Text(
                 text = date,
-                fontSize = 18.sp,
+                fontSize = 16.sp,
                 color = Color.White.copy(alpha = 0.75f),
             )
             Spacer(Modifier.height(20.dp))
@@ -111,7 +113,7 @@ fun StartPage(
             }
             Spacer(Modifier.height(32.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DEFAULT_SPEED_DIAL.forEach { site ->
@@ -172,18 +174,21 @@ private fun SpeedDialTile(site: SpeedDialSite, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
+            // Patch 2.1: tiles show a focus ring so D-pad navigation is visible.
+            // White ring: the sky is always dark, whatever the theme.
+            .orbitFocusRing(color = Color.White)
             .padding(6.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(80.dp)
+                .size(OrbitTokens.SPEED_DIAL_TILE_DP.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color.White.copy(alpha = 0.08f)),
         ) {
             Text(
                 text = site.letter,
-                fontSize = 34.sp,
+                fontSize = 28.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.White,
             )
