@@ -93,4 +93,7 @@ object OrbitTokens {
     const val ADDRESS_FIELD_HEIGHT_DP = 44
     const val NEW_TAB_BUTTON_DP = 32
     const val EXPAND_BUTTON_DP = 40
+
+    // Patch 2.5 — one D-pad press moves the virtual cursor this far.
+    const val CURSOR_STEP_DP = 48
 }
