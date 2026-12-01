@@ -68,6 +68,10 @@ fun StartPage(
     blockedCount: Int,
     onOpenSite: (String) -> Unit,
     modifier: Modifier = Modifier,
+    // Patch 2.3 — the crash catcher's report, if the last run ended
+    // badly. Null when the last run ended cleanly.
+    lastCrash: LastCrash? = null,
+    onDismissCrash: () -> Unit = {},
 ) {
     val now = Date()
     val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
@@ -90,6 +94,44 @@ fun StartPage(
                 .padding(horizontal = 32.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
+            // Patch 2.3 — the crash catcher: if the last run crashed or
+            // died mid-load, say so on screen with the reason, so the
+            // user can report it. Dismiss clears the stored report.
+            if (lastCrash != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .padding(16.dp),
+                ) {
+                    Text(
+                        text = "Orbit closed unexpectedly last time",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = lastCrash.detail,
+                        fontSize = 14.sp,
+                        color = Color.White.copy(alpha = 0.8f),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Dismiss",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDismissCrash)
+                            .orbitFocusRing(color = Color.White)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+            }
             Text(
                 text = time,
                 // Patch 2.1: 64sp ran huge on a 1080p TV; 48sp still reads
