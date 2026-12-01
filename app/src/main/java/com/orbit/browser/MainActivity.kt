@@ -4,19 +4,29 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
 
 /**
  * Orbit entry point (Patch 1).
  *
- * Back retreats one level, TV-style: WebView back first, then close the
- * tab (if there is more than one), then leave the app.
+ * Back retreats one level, TV-style — Patch 2.2 follows Zephium's
+ * Escape hierarchy (field blur → tool close → pane close → clear
+ * selection): a collapsed rail comes back first, then the page's own
+ * back, then focus moves from the page into the address bar, and only
+ * then does Back close the tab or leave the app. Before 2.2, Back from
+ * a page with no history closed the tab outright — one wrong press
+ * away from losing it, and on the start page it closed the tab too.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: BrowserViewModel
     private lateinit var webViewHost: OrbitWebViewHost
+
+    /** Owned here so the Back hierarchy can focus the address bar. */
+    private var addressFocusRequester: FocusRequester? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,8 +44,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val darkTheme by viewModel.darkTheme.collectAsState()
             val host = remember { webViewHost }
+            val addressRequester = remember { FocusRequester() }
+            SideEffect { addressFocusRequester = addressRequester }
             OrbitTheme(darkTheme = darkTheme) {
-                BrowserScreen(viewModel = viewModel, webViewHost = host)
+                BrowserScreen(
+                    viewModel = viewModel,
+                    webViewHost = host,
+                    addressFocusRequester = addressRequester,
+                )
             }
         }
 
@@ -50,7 +66,15 @@ class MainActivity : ComponentActivity() {
                 val tab = viewModel.activeTab()
                 if (tab != null && !UrlUtils.isStartPage(tab.url) && webViewHost.canGoBack(tab)) {
                     webViewHost.goBack(tab)
-                } else if ((viewModel.tabs.value.size) > 1 && tab != null) {
+                    return
+                }
+                // Patch 2.2: focus is out in the page — bring it back to
+                // the chrome (the address bar) instead of closing the tab.
+                if (!viewModel.focusInRail.value) {
+                    addressFocusRequester?.requestFocus()
+                    return
+                }
+                if ((viewModel.tabs.value.size) > 1 && tab != null) {
                     webViewHost.destroyTab(tab.id)
                     viewModel.closeTab(tab.id)
                 } else {
