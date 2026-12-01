@@ -34,6 +34,20 @@ class OrbitWebViewHost(
     private val webViews = mutableMapOf<String, WebView>()
 
     /**
+     * Patch 2.4 — the page URL, cached on the main thread.
+     * shouldInterceptRequest runs on a background thread (WebView's
+     * network pool), and calling view.url there crashed the app:
+     * "A WebView method was called on thread 'ThreadPoolForeg'. All
+     * WebView methods must be called on the same thread." WebView
+     * methods may only be called on the main thread, so the
+     * interceptor reads this cached value instead of asking the
+     * WebView. Written on the main thread only (loadUrl, webViewFor,
+     * page callbacks); read from any thread, hence @Volatile.
+     */
+    @Volatile
+    private var currentPageUrl: String = ""
+
+    /**
      * URLs upgraded http -> https by Shields, mapped back to the original
      * http URL so a failed https load can fall back once. Only ever holds
      * URLs from the current navigation (cleared on each page start).
@@ -90,8 +104,12 @@ class OrbitWebViewHost(
                         // Shields blocking: subresources only, never the main frame.
                         // The toggle belongs to the SITE (the page's host), not the
                         // resource's host.
+                        // Patch 2.4 — this runs on a background thread, so the
+                        // page host comes from the cached URL, NEVER from
+                        // view.url (a WebView method — calling it here
+                        // crashed the app, see currentPageUrl).
                         if (!request.isForMainFrame) {
-                            val pageHost = ShieldsEngine.hostOf(view.url ?: "") ?: ""
+                            val pageHost = ShieldsEngine.hostOf(currentPageUrl) ?: ""
                             if (pageHost.isNotEmpty() && viewModel.isShieldsEnabled(pageHost)) {
                                 val url = request.url.toString()
                                 if (ShieldsEngine.shouldBlock(url)) {
@@ -109,6 +127,9 @@ class OrbitWebViewHost(
                         // page was loading, so a mid-load kill is
                         // diagnosable on the next launch.
                         CrashCatcher.markLoading(context.filesDir, url)
+                        // Patch 2.4 — keep the cached page URL current
+                        // (covers redirects and in-page navigations).
+                        currentPageUrl = url
                     }
 
                     override fun onPageFinished(view: WebView, url: String) {
@@ -117,6 +138,8 @@ class OrbitWebViewHost(
                         viewModel.onPageUrlChanged(url)
                         // Patch 2.3 — the load survived; drop the marker.
                         CrashCatcher.clearLoadMarker(context.filesDir)
+                        // Patch 2.4 — the final URL after any redirects.
+                        currentPageUrl = url
                     }
 
                     override fun onReceivedError(
@@ -147,7 +170,10 @@ class OrbitWebViewHost(
                     }
                 }
                 // Load the tab's current URL (or the start page, which loads nothing).
-                if (!UrlUtils.isStartPage(tab.url)) loadUrl(tab.url)
+                if (!UrlUtils.isStartPage(tab.url)) {
+                    currentPageUrl = tab.url
+                    loadUrl(tab.url)
+                }
             }
         }
     }
@@ -156,6 +182,9 @@ class OrbitWebViewHost(
     fun loadUrl(tab: BrowserTab, url: String) {
         val webView = webViews[tab.id] ?: return
         if (UrlUtils.isStartPage(url)) return
+        // Patch 2.4 — remember the page for the interceptor (which runs
+        // on a background thread and may not ask the WebView itself).
+        currentPageUrl = url
         if (webView.url != url) webView.loadUrl(url)
     }
 
