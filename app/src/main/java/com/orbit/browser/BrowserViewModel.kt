@@ -93,6 +93,19 @@ class BrowserViewModel(
         _railCollapsed.value = collapsed
     }
 
+    /**
+     * Patch 2.2 — whether D-pad focus is currently inside the rail (the
+     * chrome) or out in the page. MainActivity's Back hierarchy reads
+     * this: Back from the page focuses the address bar first instead of
+     * closing the tab outright.
+     */
+    private val _focusInRail = MutableStateFlow(false)
+    val focusInRail: StateFlow<Boolean> = _focusInRail.asStateFlow()
+
+    fun setFocusInRail(inRail: Boolean) {
+        _focusInRail.value = inRail
+    }
+
     /** Whether the Shields panel (per-site controls) is open. */
     private val _shieldsPanelOpen = MutableStateFlow(false)
     val shieldsPanelOpen: StateFlow<Boolean> = _shieldsPanelOpen.asStateFlow()
