@@ -83,14 +83,21 @@ import androidx.compose.ui.unit.sp
  * 40dp rows, 44dp field). D-pad first: every row and button is focusable,
  * Back retreats one level (see MainActivity).
  *
- * @param addressFocusRequester owned by MainActivity, so its Back
- * hierarchy can move focus to the address bar from a web page.
+ * Patch 2.3 — the launch focus moved off the address field onto the
+ * New tab row: 2.2 focused the field at launch, the on-screen keyboard
+ * opened immediately and trapped the D-pad there, so New tab / close
+ * could not be reached at all. The keyboard now opens only when the
+ * user chooses the field. The crash catcher's report is read here and
+ * shown on the start page.
+ *
+ * @param newTabFocusRequester owned by MainActivity, so its Back
+ * hierarchy can move focus to the New tab row from a web page.
  */
 @Composable
 fun BrowserScreen(
     viewModel: BrowserViewModel,
     webViewHost: OrbitWebViewHost,
-    addressFocusRequester: FocusRequester,
+    newTabFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val tabs by viewModel.tabs.collectAsState()
@@ -109,18 +116,30 @@ fun BrowserScreen(
     val siteBlockedCount = siteBlocked[currentHost] ?: 0
     val shieldsEnabled = currentHost.isEmpty() || viewModel.isShieldsEnabled(currentHost)
 
+    // Patch 2.3 — the crash catcher's report, read once at launch. Shown
+    // on the start page until the user dismisses it (which clears the
+    // stored files); null when the last run ended cleanly.
+    val context = LocalContext.current
+    val lastCrash = remember { CrashCatcher.readLastCrash(context.filesDir) }
+    var crashDismissed by remember { mutableStateOf(false) }
+    val crashToShow = if (crashDismissed) null else lastCrash
+
     // Patch 2.1 — TV safe area: TVs crop the picture edges (overscan), so
     // on a TV the whole layout sits inside a margin; phones keep edge to edge.
     val isTv = LocalContext.current.isTv()
     val safeMargin = if (isTv) OrbitTokens.TV_SAFE_MARGIN_DP.dp else 0.dp
 
-    // Patch 2.2 — D-pad starts on the address field (the primary action),
-    // and follows the rail: collapsing the rail moves focus to the floating
-    // expand button, expanding it moves focus back to the address field.
+    // Patch 2.3 — D-pad starts on the New tab row, NOT the address
+    // field: 2.2 focused the field at launch and the on-screen keyboard
+    // opened immediately, trapping the D-pad there — New tab / close
+    // could not be reached at all. The keyboard opens only when the
+    // user chooses the field. Collapsing the rail moves focus to the
+    // floating expand button; expanding it moves focus back to the
+    // New tab row.
     val expandRequester = remember { FocusRequester() }
     LaunchedEffect(railCollapsed) {
         if (railCollapsed) expandRequester.requestFocus()
-        else addressFocusRequester.requestFocus()
+        else newTabFocusRequester.requestFocus()
     }
 
     Row(
@@ -204,7 +223,6 @@ fun BrowserScreen(
                     darkTheme = darkTheme,
                     siteBlockedCount = siteBlockedCount,
                     shieldsEnabled = shieldsEnabled,
-                    addressFocusRequester = addressFocusRequester,
                     onShieldClick = { viewModel.openShieldsPanel() },
                     onNavigate = { input ->
                         val tab = activeTab ?: return@AddressField
@@ -223,6 +241,7 @@ fun BrowserScreen(
                         .height(40.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { viewModel.newTab() }
+                        .focusRequester(newTabFocusRequester)
                         .orbitFocusRing()
                         .padding(horizontal = 4.dp),
                 ) {
@@ -282,6 +301,11 @@ fun BrowserScreen(
                     if (activeTab == null) {
                         StartPage(
                             blockedCount = blockedCount,
+                            lastCrash = crashToShow,
+                            onDismissCrash = {
+                                CrashCatcher.clear(context.filesDir)
+                                crashDismissed = true
+                            },
                             onOpenSite = { url ->
                                 val tab = viewModel.activeTab() ?: return@StartPage
                                 viewModel.navigateActive(url)
@@ -291,6 +315,11 @@ fun BrowserScreen(
                     } else if (UrlUtils.isStartPage(activeTab.url)) {
                         StartPage(
                             blockedCount = blockedCount,
+                            lastCrash = crashToShow,
+                            onDismissCrash = {
+                                CrashCatcher.clear(context.filesDir)
+                                crashDismissed = true
+                            },
                             onOpenSite = { url ->
                                 viewModel.navigateActive(url)
                                 webViewHost.loadUrl(activeTab, url)
@@ -403,12 +432,15 @@ private fun AddressField(
     darkTheme: Boolean,
     siteBlockedCount: Int,
     shieldsEnabled: Boolean,
-    addressFocusRequester: FocusRequester,
     onShieldClick: () -> Unit,
     onNavigate: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
     var fieldFocused by remember { mutableStateOf(false) }
+    // Patch 2.3 — the field owns its own requester now: nothing focuses
+    // it on launch any more (that opened the keyboard and trapped the
+    // D-pad), so MainActivity no longer needs to reach it.
+    val addressRequester = remember { FocusRequester() }
     // Keep the shown text in sync with the page: site name at rest, full
     // URL while editing.
     LaunchedEffect(activeTab?.url) {
@@ -469,7 +501,7 @@ private fun AddressField(
         modifier = Modifier
             .fillMaxWidth()
             .height(OrbitTokens.ADDRESS_FIELD_HEIGHT_DP.dp)
-            .focusRequester(addressFocusRequester)
+            .focusRequester(addressRequester)
             .onFocusChanged { state ->
                 fieldFocused = state.isFocused
                 text = activeTab?.let {
