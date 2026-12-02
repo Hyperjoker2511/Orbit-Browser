@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,7 +66,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -99,14 +96,14 @@ import androidx.compose.ui.unit.sp
  * user chooses the field. The crash catcher's report is read here and
  * shown on the start page.
  *
- * Patch 2.5 — the virtual cursor. A stock WebView has no D-pad way to
- * move between links, so on a page the arrows did nothing and nothing
- * could be selected — the user was stuck and had to press Home to
- * leave. The cursor (CursorOverlay) is the page mode: arrows move it,
- * OK taps where it points, edges scroll the page. Back is a layered
- * escape (MainActivity): page → rail → history → exit. Right from the
- * rail enters the page; the keyboard turns the cursor off while typing
- * and it comes back when the keyboard closes.
+ * Patch 2.6 — the custom cursor is GONE. It was laggy on the 2 GB
+ * box, it crashed the app (an IllegalStateException opening YouTube),
+ * and the box already has its own system cursor — the remote's
+ * pointer. Orbit draws nothing over the page now. The page mode is
+ * the WebView itself, focused: Right from the rail focuses it, the
+ * arrows scroll the page the way a stock WebView scrolls, and the
+ * box's own cursor does the pointing and tapping. Back is still a
+ * layered escape (MainActivity): page → rail → history → exit.
  *
  * @param newTabFocusRequester owned by MainActivity, so its Back
  * hierarchy can move focus to the New tab row from a web page.
@@ -133,9 +130,8 @@ fun BrowserScreen(
     val currentHost = viewModel.currentHost()
     val siteBlockedCount = siteBlocked[currentHost] ?: 0
     val shieldsEnabled = currentHost.isEmpty() || viewModel.isShieldsEnabled(currentHost)
-    // Patch 2.5 — cursor mode + whether focus is in the rail (the
-    // mode driver below reads both).
-    val cursorMode by viewModel.cursorMode.collectAsState()
+    // Whether D-pad focus is currently in the rail (the chrome) or
+    // out in the page — MainActivity's Back hierarchy reads this.
     val focusInRail by viewModel.focusInRail.collectAsState()
 
     // Patch 2.3 — the crash catcher's report, read once at launch. Shown
@@ -145,36 +141,6 @@ fun BrowserScreen(
     val lastCrash = remember { CrashCatcher.readLastCrash(context.filesDir) }
     var crashDismissed by remember { mutableStateOf(false) }
     val crashToShow = if (crashDismissed) null else lastCrash
-
-    // Patch 2.5 — the cursor's focus. When the mode turns on, focus
-    // moves onto the cursor overlay so the arrows move it.
-    val cursorRequester = remember { FocusRequester() }
-    LaunchedEffect(cursorMode) {
-        if (cursorMode) cursorRequester.requestFocus()
-    }
-
-    // Patch 2.5 — the mode driver: the one place that decides whether
-    // the cursor is on. Keyboard open means typing in a page field, so
-    // the cursor goes off and keys go to the WebView. Keyboard closed
-    // on a web page with focus out in the page means the cursor is on.
-    // Focus in the rail (or the start page) means it is off. This is
-    // consistent with every explicit switch (Right from the rail, Back
-    // escape, Left at the edge) — they change focus first, and this
-    // effect agrees with the new focus.
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    LaunchedEffect(imeVisible, activeTab?.url, focusInRail) {
-        val tab = activeTab ?: return@LaunchedEffect
-        if (imeVisible) {
-            viewModel.setCursorMode(false)
-            webViewHost.focusPage(tab)
-        } else if (UrlUtils.isStartPage(tab.url)) {
-            viewModel.setCursorMode(false)
-        } else if (!focusInRail) {
-            viewModel.setCursorMode(true)
-        } else {
-            viewModel.setCursorMode(false)
-        }
-    }
 
     // Patch 2.1 — TV safe area: TVs crop the picture edges (overscan), so
     // on a TV the whole layout sits inside a margin; phones keep edge to edge.
@@ -197,20 +163,19 @@ fun BrowserScreen(
     Row(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .padding(safeMargin)
-            // Patch 2.5 — Right from the rail enters the page: cursor
-            // mode on, focus on the cursor. Without this, focus search
-            // could land on the WebView itself (which also fills the
-            // main area) and the arrows would do nothing useful there.
-            // Only for web pages: on the start page Right goes to the
-            // speed-dial tiles by normal focus search.
+            // Patch 2.6 — Right from the rail enters the page: focus
+            // the WebView itself. A focused WebView scrolls with the
+            // arrows on its own, and the box's own system cursor does
+            // the pointing and tapping — Orbit draws nothing over the
+            // page. Only for web pages: on the start page Right goes
+            // to the speed-dial tiles by normal focus search.
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (event.key != Key.DirectionRight) return@onKeyEvent false
                 val tab = viewModel.activeTab() ?: return@onKeyEvent false
                 if (UrlUtils.isStartPage(tab.url)) return@onKeyEvent false
                 if (!viewModel.focusInRail.value) return@onKeyEvent false
-                viewModel.setCursorMode(true)
-                cursorRequester.requestFocus()
+                webViewHost.focusPage(tab)
                 true
             },
     ) {
@@ -400,19 +365,10 @@ fun BrowserScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    // Patch 2.5 — the virtual cursor, over the page only.
-                    // It fills exactly this Box, so its coordinates are
-                    // the WebView's coordinates and a tap lands where
-                    // the dot points.
-                    if (cursorMode && activeTab != null && !UrlUtils.isStartPage(activeTab.url)) {
-                        CursorOverlay(
-                            viewModel = viewModel,
-                            webViewHost = webViewHost,
-                            activeTab = activeTab,
-                            cursorRequester = cursorRequester,
-                            newTabFocusRequester = newTabFocusRequester,
-                        )
-                    }
+                    // Patch 2.6 — no overlay over the page any more.
+                    // The custom cursor is gone; the box's own system
+                    // cursor points and taps, and the focused WebView
+                    // scrolls with the arrows.
                 }
             }
             // Collapsed rail: the rail (and its toggle) is gone, so a
