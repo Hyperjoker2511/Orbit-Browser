@@ -189,31 +189,13 @@ class OrbitWebViewHost(
     }
 
     /**
-     * Patch 2.5 — the virtual cursor's actions. All WebView methods, so
-     * main thread only (the cursor's key handler and the Back hierarchy
-     * both run there).
+     * Patch 2.6 — page focus helpers. The custom cursor is gone, so
+     * the tap/scroll helpers it used are gone too. What stays: giving
+     * the page's WebView Android focus (Right from the rail, so the
+     * arrows scroll the page) and blurring the page's input (Back
+     * leaving the page, so the keyboard stays down). All WebView
+     * methods, so main thread only.
      */
-
-    /** Scroll the page (the cursor pushes at an edge). */
-    fun scrollPage(tab: BrowserTab, dx: Int, dy: Int) {
-        webViews[tab.id]?.scrollBy(dx, dy)
-    }
-
-    /** Tap the page at (x, y) in the WebView's own coordinates — the cursor's OK. */
-    fun tapAt(tab: BrowserTab, x: Float, y: Float) {
-        val webView = webViews[tab.id] ?: return
-        val now = android.os.SystemClock.uptimeMillis()
-        val down = android.view.MotionEvent.obtain(
-            now, now, android.view.MotionEvent.ACTION_DOWN, x, y, 0,
-        )
-        val up = android.view.MotionEvent.obtain(
-            now, now, android.view.MotionEvent.ACTION_UP, x, y, 0,
-        )
-        webView.dispatchTouchEvent(down)
-        webView.dispatchTouchEvent(up)
-        down.recycle()
-        up.recycle()
-    }
 
     /** Give the page's WebView Android focus (so keys reach a text field). */
     fun focusPage(tab: BrowserTab) {
