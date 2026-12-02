@@ -1,6 +1,5 @@
 package com.orbit.browser
 
-import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -105,30 +104,6 @@ class BrowserViewModel(
 
     fun setFocusInRail(inRail: Boolean) {
         _focusInRail.value = inRail
-    }
-
-    /**
-     * Patch 2.5 — the virtual cursor (TV Bro style). A web page has no
-     * D-pad way to move between links in a stock WebView, so Orbit
-     * draws its own cursor over the page: arrows move it, OK taps
-     * where it points, and it scrolls the page at the edges. The mode
-     * is on while the user is working in the page, off while they are
-     * in the chrome (rail) or on the start page. The position is in
-     * pixels, in the page area's coordinates; Offset.Zero means "not
-     * placed yet" and the overlay centres it.
-     */
-    private val _cursorMode = MutableStateFlow(false)
-    val cursorMode: StateFlow<Boolean> = _cursorMode.asStateFlow()
-
-    private val _cursorPosition = MutableStateFlow(Offset.Zero)
-    val cursorPosition: StateFlow<Offset> = _cursorPosition.asStateFlow()
-
-    fun setCursorMode(on: Boolean) {
-        _cursorMode.value = on
-    }
-
-    fun setCursorPosition(position: Offset) {
-        _cursorPosition.value = position
     }
 
     /** Whether the Shields panel (per-site controls) is open. */
