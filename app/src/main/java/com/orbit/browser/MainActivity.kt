@@ -23,12 +23,9 @@ import androidx.compose.ui.focus.FocusRequester
  * Patch 2.3: the focus step lands on the New tab row, not the address
  * field — focusing the field opens the keyboard, which trapped the
  * D-pad at launch in 2.2.
- * Patch 2.5: the order changed — Back leaves the page FIRST (cursor
- * off, page input blurred, focus to the rail), and only from the rail
- * does it go back in the page's history. Before 2.5, history came
- * first, so Back from a search landed on a page whose search box
- * autofocused and popped the keyboard, and there was no clean exit
- * except Home. Now it is a layered escape: page → rail → history →
+ * Patch 2.6: the custom cursor is gone, so the page step is simpler —
+ * Back blurs the page's input and moves focus to the rail (the New
+ * tab row). The layered escape stays: page → rail → history →
  * close/exit.
  */
 class MainActivity : ComponentActivity() {
@@ -85,7 +82,6 @@ class MainActivity : ComponentActivity() {
                 // history → close/exit.
                 val tab = viewModel.activeTab()
                 if (!viewModel.focusInRail.value) {
-                    viewModel.setCursorMode(false)
                     if (tab != null) webViewHost.blurActiveElement(tab)
                     newTabFocusRequester?.requestFocus()
                     return
