@@ -92,4 +92,18 @@ class CrashCatcherTest {
         assertTrue(stored.length <= 4_500)
         assertTrue(CrashCatcher.readLastCrash(dir)?.headline == "Orbit crashed")
     }
+
+    @Test
+    fun `the crash detail names the crashing call, the first stack frame`() {
+        val error = RuntimeException("Test crash boom")
+        CrashCatcher.writeCrashReport(dir, error)
+
+        val last = CrashCatcher.readLastCrash(dir)
+        // The first frame is this test method itself — the detail must
+        // carry a stack frame line, not just the exception. Patch 2.6:
+        // the 2.5 card showed only "java.lang.IllegalStateException:"
+        // for the YouTube crash, which named nothing.
+        val firstFrame = error.stackTrace.first().toString()
+        assertTrue(last?.detail?.contains(firstFrame) == true)
+    }
 }
