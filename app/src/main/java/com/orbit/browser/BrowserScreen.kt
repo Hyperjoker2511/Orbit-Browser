@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,19 +59,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -96,14 +102,20 @@ import androidx.compose.ui.unit.sp
  * user chooses the field. The crash catcher's report is read here and
  * shown on the start page.
  *
- * Patch 2.6 — the custom cursor is GONE. It was laggy on the 2 GB
- * box, it crashed the app (an IllegalStateException opening YouTube),
- * and the box already has its own system cursor — the remote's
- * pointer. Orbit draws nothing over the page now. The page mode is
- * the WebView itself, focused: Right from the rail focuses it, the
- * arrows scroll the page the way a stock WebView scrolls, and the
- * box's own cursor does the pointing and tapping. Back is still a
- * layered escape (MainActivity): page → rail → history → exit.
+ * Patch 2.7 — the page cursor is BACK, Jio-browser style (see
+ * PageCursor.kt). 2.6 removed it because the box "has its own system
+ * cursor" — wrong: the box has no cursor in plain D-pad mode, and the
+ * cursor the user meant is the Jio browser's own inbuilt one (round,
+ * automatic on pages, D-pad moves it, OK clicks, top chrome stays
+ * D-pad). 2.5's cursor was that same idea with the wrong execution
+ * (laggy + crashed), so 2.7 rebuilds it: position in local remember
+ * state, moved through an offset lambda (no recomposition, no lag),
+ * one FocusRequester on the page Box, no ViewModel flows, no
+ * mode-driver LaunchedEffect (the two 2.5 failure modes). Right from
+ * the rail enters the page with the cursor centred; Left at the left
+ * edge leaves for the rail; at any other edge the page scrolls.
+ * Back is still a layered escape (MainActivity): page → rail →
+ * history → exit.
  *
  * @param newTabFocusRequester owned by MainActivity, so its Back
  * hierarchy can move focus to the New tab row from a web page.
@@ -160,22 +172,85 @@ fun BrowserScreen(
         else newTabFocusRequester.requestFocus()
     }
 
+    // Patch 2.7 — the page cursor (Jio-browser style). Its state lives
+    // HERE, in the composition — deliberately NOT in the ViewModel:
+    // 2.5 pushed every move through StateFlows and the whole screen
+    // recomposed on each arrow press (the lag). The position is read
+    // only by PageCursor's offset lambda, so moving it re-lays-out a
+    // tiny Canvas and never touches the WebView. Visibility follows
+    // the page Box's focus: entering the page shows it, leaving the
+    // page (Back, Left edge) hides it.
+    val density = LocalDensity.current
+    val pageFocusRequester = remember { FocusRequester() }
+    var cursorVisible by remember { mutableStateOf(false) }
+    var cursorPosition by remember { mutableStateOf(Offset.Zero) }
+    var pageSize by remember { mutableStateOf(IntSize.Zero) }
+    val cursorStepPx = with(density) { CURSOR_STEP_DP.dp.toPx() }
+    val cursorRadiusPx = with(density) { (CURSOR_SIZE_DP.dp / 2).toPx() }
+
+    // Patch 2.7 — the page's keys, while the cursor is showing. One
+    // handler, on the page Box: arrows move the cursor (and scroll the
+    // page at an edge), OK taps where it points, Left at the left edge
+    // leaves for the rail. The handler consumes what it handles, so
+    // the WebView never sees the arrows — no focus jumping between
+    // page elements, which is what 2.6 left the user with.
+    fun handlePageKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        val tab = viewModel.activeTab() ?: return false
+        when (event.key) {
+            Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                val (next, hitEdge) = CursorMath.move(
+                    cursorPosition, event.key, cursorStepPx, pageSize, cursorRadiusPx,
+                )
+                if (event.key == Key.DirectionLeft && hitEdge) {
+                    // Left edge: leave the page for the rail (D-pad chrome).
+                    newTabFocusRequester.requestFocus()
+                    return true
+                }
+                if (hitEdge) {
+                    // At an edge the page scrolls instead of the cursor
+                    // sticking in the corner (Jio's cursor sticks — Orbit scrolls).
+                    val (dx, dy) = CursorMath.scrollFor(event.key, cursorStepPx)
+                    webViewHost.scrollPage(tab, dx, dy)
+                } else {
+                    cursorPosition = next
+                }
+                return true
+            }
+            Key.DirectionCenter, Key.Enter -> {
+                webViewHost.tapAt(tab, cursorPosition.x, cursorPosition.y)
+                // Keep the arrows on the cursor — unless the tap landed
+                // in a text field, in which case the user is typing and
+                // the arrows belong to the field.
+                webViewHost.activeElementTag(tab) { tag ->
+                    if (tag !in listOf("INPUT", "TEXTAREA", "SELECT")) {
+                        pageFocusRequester.requestFocus()
+                    }
+                }
+                return true
+            }
+            else -> return false
+        }
+    }
+
     Row(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .padding(safeMargin)
-            // Patch 2.6 — Right from the rail enters the page: focus
-            // the WebView itself. A focused WebView scrolls with the
-            // arrows on its own, and the box's own system cursor does
-            // the pointing and tapping — Orbit draws nothing over the
-            // page. Only for web pages: on the start page Right goes
-            // to the speed-dial tiles by normal focus search.
+            // Patch 2.7 — Right from the rail enters the page with
+            // the cursor: centre it and give the page Box focus. The
+            // WebView itself is NOT focused any more (2.6 focused it
+            // and the arrows just scrolled, with nothing visible to
+            // follow); the cursor is the pointer, Jio-browser style.
+            // Only for web pages: on the start page Right goes to the
+            // speed-dial tiles by normal focus search.
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (event.key != Key.DirectionRight) return@onKeyEvent false
                 val tab = viewModel.activeTab() ?: return@onKeyEvent false
                 if (UrlUtils.isStartPage(tab.url)) return@onKeyEvent false
                 if (!viewModel.focusInRail.value) return@onKeyEvent false
-                webViewHost.focusPage(tab)
+                if (pageSize.width > 0) cursorPosition = CursorMath.centre(pageSize)
+                pageFocusRequester.requestFocus()
                 true
             },
     ) {
@@ -359,16 +434,30 @@ fun BrowserScreen(
                             },
                         )
                     } else {
-                        OrbitWebViewContainer(
-                            host = webViewHost,
-                            activeTab = activeTab,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        // Patch 2.7 — the web page, with the cursor.
+                        // The Box is the cursor's home: it holds focus
+                        // (so the arrows reach handlePageKey), it
+                        // reports its size (the cursor's bounds), and
+                        // losing focus hides the cursor (Back, Left edge).
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onSizeChanged { pageSize = it }
+                                .focusable()
+                                .focusRequester(pageFocusRequester)
+                                .onFocusChanged { cursorVisible = it.hasFocus }
+                                .onKeyEvent { event -> handlePageKey(event) },
+                        ) {
+                            OrbitWebViewContainer(
+                                host = webViewHost,
+                                activeTab = activeTab,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (cursorVisible) {
+                                PageCursor(positionProvider = { cursorPosition })
+                            }
+                        }
                     }
-                    // Patch 2.6 — no overlay over the page any more.
-                    // The custom cursor is gone; the box's own system
-                    // cursor points and taps, and the focused WebView
-                    // scrolls with the arrows.
                 }
             }
             // Collapsed rail: the rail (and its toggle) is gone, so a
