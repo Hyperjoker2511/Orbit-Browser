@@ -2,6 +2,8 @@ package com.orbit.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -189,17 +191,35 @@ class OrbitWebViewHost(
     }
 
     /**
-     * Patch 2.6 — page focus helpers. The custom cursor is gone, so
-     * the tap/scroll helpers it used are gone too. What stays: giving
-     * the page's WebView Android focus (Right from the rail, so the
-     * arrows scroll the page) and blurring the page's input (Back
-     * leaving the page, so the keyboard stays down). All WebView
-     * methods, so main thread only.
+     * Patch 2.7 — the cursor's page helpers. 2.6 removed tap/scroll
+     * with the old cursor; 2.7 brings them back for the rebuilt one.
+     * All WebView methods, so main thread only.
      */
 
-    /** Give the page's WebView Android focus (so keys reach a text field). */
-    fun focusPage(tab: BrowserTab) {
-        webViews[tab.id]?.requestFocus()
+    /** Tap at a point on the page (px, in the WebView's coordinates) — what OK does at the cursor. */
+    fun tapAt(tab: BrowserTab, xPx: Float, yPx: Float) {
+        val webView = webViews[tab.id] ?: return
+        val now = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, xPx, yPx, 0)
+        val up = MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, xPx, yPx, 0)
+        webView.dispatchTouchEvent(down)
+        webView.dispatchTouchEvent(up)
+        down.recycle()
+        up.recycle()
+    }
+
+    /** Scroll the page by a delta (px) — what happens at a cursor edge instead of it sticking. */
+    fun scrollPage(tab: BrowserTab, dxPx: Float, dyPx: Float) {
+        webViews[tab.id]?.scrollBy(dxPx.toInt(), dyPx.toInt())
+    }
+
+    /** The tag of the page's focused element ("" when none) — tells the cursor whether the user is typing. */
+    fun activeElementTag(tab: BrowserTab, onResult: (String) -> Unit) {
+        val webView = webViews[tab.id] ?: return
+        webView.evaluateJavascript(
+            "(function(){var el=document.activeElement;return el?el.tagName:'';})()",
+            { value -> onResult(value?.trim('"') ?: "") },
+        )
     }
 
     /** Blur whatever input the page has focused, so the keyboard stays down. */
