@@ -79,6 +79,12 @@ object CrashCatcher {
      * What the last run ended with, for the start page — or null when it
      * ended cleanly. A crash report wins over a load marker; a lone
      * marker means the app died mid-load without an exception.
+     *
+     * Patch 2.6 — the detail names the crashing call too (the first
+     * stack frame), not just the exception. The 2.5 card showed only
+     * "java.lang.IllegalStateException:" for the YouTube crash, which
+     * says nothing about where it broke — a photo of the card has to
+     * carry the answer, because no logs can ever be pulled off the box.
      */
     fun readLastCrash(dir: File): LastCrash? {
         val crashFile = File(dir, CRASH_FILE)
@@ -90,10 +96,13 @@ object CrashCatcher {
             } catch (_: Exception) {
                 emptyList()
             }
-            // Line 0 is "CRASH <time>", line 1 is the exception.
+            // Line 0 is "CRASH <time>", line 1 is the exception,
+            // line 2 is the first stack frame — the crashing call.
             val exceptionLine = lines.getOrNull(1) ?: "Unknown error"
+            val frameLine = lines.getOrNull(2)?.trim().orEmpty()
             val detail = buildString {
                 append(exceptionLine)
+                if (frameLine.isNotEmpty()) append("\n$frameLine")
                 if (markerUrl != null) append("\nWhile loading $markerUrl")
             }
             return LastCrash(
